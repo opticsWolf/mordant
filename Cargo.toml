@@ -6,7 +6,6 @@ edition = "2021"
 rust-version = "1.87"
 description = "A 100% CommonMark-compatible GitHub Flavored Markdown parser and renderer"
 documentation = "https://docs.rs/mordant"
-homepage = "https://github.com/opticsWolf/mordant"
 repository = "https://github.com/opticsWolf/mordant"
 readme = "README.md"
 keywords = ["markdown", "commonmark"]
