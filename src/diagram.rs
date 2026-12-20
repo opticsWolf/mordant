@@ -281,6 +281,63 @@ struct DiagramHtmlRenderer<W: TextWrite> {
     resolved: Option<ResolvedMermaidTheme>,
 }
 
+/// Render Mermaid source to a standalone SVG string with no HTML wrapper.
+///
+/// - `Some(theme)` derives Mermaid colors from the supplied Syntect code theme
+///   via [`derive_mermaid_theme`], matching the themed HTML diagram renderer.
+/// - `None` uses the renderer's default theme (`mermaid_rs_renderer::render`),
+///   matching the unthemed HTML diagram renderer.
+///
+/// The return value is a bare `<svg ...>...</svg>` document suitable for direct
+/// SVG consumers (no `<div class="mermaid">` wrapper and no surrounding HTML).
+/// Invalid Mermaid syntax or a renderer failure returns a descriptive `Err`;
+/// this function does not panic on malformed input.
+///
+/// # Example
+/// ```no_run
+/// use mordant::diagram::render_mermaid_svg;
+///
+/// let svg = render_mermaid_svg("flowchart TD\n    A[Start] --> B[Done]", None)
+///     .expect("valid Mermaid source");
+/// assert!(svg.contains("<svg"));
+/// ```
+pub fn render_mermaid_svg(
+    source: &str,
+    theme: Option<&syntect::highlighting::Theme>,
+) -> std::result::Result<String, String> {
+    match theme {
+        Some(syn_theme) => {
+            let scheme = derive_mermaid_theme(syn_theme);
+            render_mermaid_svg_with_theme(source, Some(&scheme.rs_theme))
+        }
+        None => render_mermaid_svg_with_theme(source, None),
+    }
+}
+
+/// Internal Mermaid SVG rendering shared by the standalone helper and the HTML
+/// diagram renderer. Converts renderer failures and panics into `Err` so
+/// untrusted diagram source cannot unwind into callers.
+fn render_mermaid_svg_with_theme(
+    source: &str,
+    theme: Option<&MermaidRsTheme>,
+) -> std::result::Result<String, String> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match theme {
+        Some(theme) => mermaid_rs_renderer::render_with_options(
+            source,
+            RenderOptions {
+                theme: theme.clone(),
+                layout: LayoutConfig::default(),
+            },
+        ),
+        None => mermaid_rs_renderer::render(source),
+    }));
+    match result {
+        Ok(Ok(svg)) => Ok(svg),
+        Ok(Err(err)) => Err(format!("Failed to render Mermaid diagram: {err}")),
+        Err(_) => Err("Mermaid renderer panicked while rendering diagram".to_string()),
+    }
+}
+
 fn resolve_for_render(spec: &MermaidThemeSpec) -> Option<ResolvedMermaidTheme> {
     match spec {
         MermaidThemeSpec::Native { theme, name } => Some(ResolvedMermaidTheme {
@@ -342,16 +399,15 @@ impl<W: TextWrite> RenderNode<W> for DiagramHtmlRenderer<W> {
             let mode = &self._options.mermaid.render_mode;
 
             match mode {
-                RenderMode::Server => match &self.resolved {
-                    Some(r) => match mermaid_rs_renderer::render_with_options(
-                        &diagram_value,
-                        RenderOptions {
-                            theme: r.rs_theme.clone(),
-                            layout: LayoutConfig::default(),
-                        },
-                    ) {
+                RenderMode::Server => {
+                    let rendered = match &self.resolved {
+                        Some(r) => render_mermaid_svg_with_theme(&diagram_value, Some(&r.rs_theme)),
+                        None => render_mermaid_svg_with_theme(&diagram_value, None),
+                    };
+                    match rendered {
                         Ok(svg) => {
-                            self.writer.write_html(w, &format!("<div class=\"mermaid\">{}</div>", svg))?;
+                            self.writer
+                                .write_html(w, &format!("<div class=\"mermaid\">{}</div>", svg))?;
                         }
                         Err(_) => {
                             self.writer.write_safe_str(w, "<pre class=\"mermaid\">\n")?;
@@ -360,20 +416,8 @@ impl<W: TextWrite> RenderNode<W> for DiagramHtmlRenderer<W> {
                             }
                             self.writer.write_safe_str(w, "</pre>\n")?;
                         }
-                    },
-                    None => match mermaid_rs_renderer::render(&diagram_value) {
-                        Ok(svg) => {
-                            self.writer.write_html(w, &format!("<div class=\"mermaid\">{}</div>", svg))?;
-                        }
-                        Err(_) => {
-                            self.writer.write_safe_str(w, "<pre class=\"mermaid\">\n")?;
-                            for line in kd.value().iter(source) {
-                                self.writer.raw_write(w, &line)?;
-                            }
-                            self.writer.write_safe_str(w, "</pre>\n")?;
-                        }
-                    },
-                },
+                    }
+                }
 
                 RenderMode::Client => {
                     // Pure client-side: output raw <pre> and flag for script injection
@@ -386,15 +430,10 @@ impl<W: TextWrite> RenderNode<W> for DiagramHtmlRenderer<W> {
 
                 RenderMode::Hybrid => {
                     let rendered = match &self.resolved {
-                        Some(r) => mermaid_rs_renderer::render_with_options(
-                            &diagram_value,
-                            RenderOptions {
-                                theme: r.rs_theme.clone(),
-                                layout: LayoutConfig::default(),
-                            },
-                        )
-                        .ok(),
-                        None => mermaid_rs_renderer::render(&diagram_value).ok(),
+                        Some(r) => {
+                            render_mermaid_svg_with_theme(&diagram_value, Some(&r.rs_theme)).ok()
+                        }
+                        None => render_mermaid_svg_with_theme(&diagram_value, None).ok(),
                     };
                     match rendered {
                         Some(svg) => {
@@ -553,4 +592,136 @@ where
         r.add_post_render_hook(DiagramPostRenderHook::new, options.clone(), 500);
         r.add_node_renderer(DiagramHtmlRenderer::new, options);
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::str::FromStr;
+    use syntect::highlighting::{
+        Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings,
+    };
+
+    fn test_theme(bg: (u8, u8, u8), line: (u8, u8, u8), string_color: (u8, u8, u8)) -> Theme {
+        let color = |(r, g, b)| Color { r, g, b, a: 0xff };
+        let item = |scope: &str, rgb| ThemeItem {
+            scope: ScopeSelectors::from_str(scope).expect("valid scope selector"),
+            style: StyleModifier {
+                foreground: Some(color(rgb)),
+                ..Default::default()
+            },
+        };
+        Theme {
+            name: Some("Diagram Test Theme".to_string()),
+            author: None,
+            settings: ThemeSettings {
+                background: Some(color(bg)),
+                foreground: Some(color((0xee, 0xee, 0xee))),
+                ..Default::default()
+            },
+            scopes: vec![item("keyword", line), item("string", string_color)],
+        }
+    }
+
+    #[test]
+    fn render_mermaid_svg_returns_bare_svg() {
+        let source = "flowchart TD\n    A[Start] --> B[Done]";
+        let svg = render_mermaid_svg(source, None).expect("valid flowchart should render");
+        assert!(
+            svg.trim_start().starts_with("<svg"),
+            "bare svg root expected: {svg}"
+        );
+        assert!(svg.contains("</svg>"), "svg should be closed");
+        assert_eq!(svg.matches("<svg").count(), 1, "single svg root expected");
+        assert!(!svg.contains("<div"), "no HTML wrapper expected: {svg}");
+        assert!(
+            !svg.contains("class=\"mermaid\""),
+            "no mermaid wrapper class expected"
+        );
+    }
+
+    #[test]
+    fn render_mermaid_svg_applies_syntect_theme_colors() {
+        let source = "flowchart LR\n    A[Alpha] --> B[Beta]";
+        let first_theme = test_theme((0x11, 0x22, 0x33), (0xaa, 0x11, 0x22), (0x22, 0xbb, 0x33));
+        let second_theme = test_theme((0x44, 0x55, 0x66), (0x12, 0x99, 0xcc), (0xcc, 0x88, 0x11));
+
+        let first_scheme = derive_mermaid_theme(&first_theme);
+        let second_scheme = derive_mermaid_theme(&second_theme);
+
+        let first_svg =
+            render_mermaid_svg(source, Some(&first_theme)).expect("themed flowchart should render");
+        let second_svg = render_mermaid_svg(source, Some(&second_theme))
+            .expect("themed flowchart should render");
+
+        assert!(
+            first_svg.contains(&first_scheme.rs_theme.background),
+            "first background {} should appear in SVG",
+            first_scheme.rs_theme.background
+        );
+        assert!(
+            first_svg.contains(&first_scheme.rs_theme.line_color),
+            "first line color {} should appear in SVG",
+            first_scheme.rs_theme.line_color
+        );
+        assert!(
+            second_svg.contains(&second_scheme.rs_theme.background),
+            "second background {} should appear in SVG",
+            second_scheme.rs_theme.background
+        );
+        assert!(
+            second_svg.contains(&second_scheme.rs_theme.line_color),
+            "second line color {} should appear in SVG",
+            second_scheme.rs_theme.line_color
+        );
+        assert_ne!(
+            first_svg, second_svg,
+            "different themes should produce different SVG"
+        );
+        assert_ne!(
+            first_scheme.rs_theme.background, second_scheme.rs_theme.background,
+            "test themes should derive different backgrounds"
+        );
+    }
+
+    #[test]
+    fn render_mermaid_svg_invalid_source_returns_err() {
+        let invalid = "this is definitely not a mermaid diagram";
+        let err = render_mermaid_svg(invalid, None)
+            .expect_err("invalid Mermaid source should fail");
+        assert!(!err.is_empty(), "error should explain the failure: {err}");
+        assert!(
+            err.to_lowercase().contains("mermaid") || err.to_lowercase().contains("unexpected"),
+            "error should be descriptive: {err}"
+        );
+
+        let themed_err = render_mermaid_svg(
+            invalid,
+            Some(&test_theme((0, 0, 0), (0xff, 0, 0), (0, 0xff, 0))),
+        );
+        assert!(
+            themed_err.is_err(),
+            "malformed source should not panic and should error"
+        );
+    }
+
+    #[test]
+    fn mermaid_fence_is_plain_code_without_diagram_parser() {
+        let mut out = String::new();
+        let f = crate::new_markdown_to_html(
+            crate::parser::Options::default(),
+            html::Options::default(),
+            crate::parser::NO_EXTENSIONS,
+            html::NO_EXTENSIONS,
+        );
+        f(&mut out, "```mermaid\nflowchart TD\n    A --> B\n```").unwrap();
+        assert!(
+            out.contains("language-mermaid"),
+            "without the diagram parser, mermaid stays a normal code block: {out}"
+        );
+        assert!(
+            !out.contains("<svg"),
+            "no SVG should be emitted without the diagram renderer"
+        );
+    }
 }

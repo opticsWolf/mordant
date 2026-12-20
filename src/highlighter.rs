@@ -442,6 +442,35 @@ pub fn load_builtin_themes() -> Vec<String> {
     loaded
 }
 
+/// Register or replace a prebuilt Syntect theme in the global theme registry.
+///
+/// The theme is inserted under `name` (an existing entry with the same name
+/// is replaced deterministically) and becomes available to [`resolve_theme`],
+/// [`highlight_code`], [`highlight_spans`], themed HTML rendering, and Mermaid
+/// theme derivation. This is the in-memory counterpart to
+/// [`register_custom_theme`], useful when a host generates a
+/// `syntect::highlighting::Theme` programmatically instead of serializing it
+/// to `.tmTheme` or VSCode JSON.
+///
+/// The registry is process-global and protected by an internal `RwLock`.
+/// Registration takes the write lock; highlighting and resolution take a
+/// read lock. Replacements are visible to subsequent highlighting calls.
+///
+/// # Example
+/// ```
+/// use mordant::highlighter::{register_syntect_theme, resolve_theme};
+/// use syntect::highlighting::Theme;
+///
+/// let mut theme = Theme::default();
+/// theme.name = Some("Host Generated".to_string());
+/// register_syntect_theme("host-generated", theme);
+/// assert!(resolve_theme("host-generated").is_some());
+/// ```
+pub fn register_syntect_theme(name: &str, theme: Theme) {
+    let mut ts = THEME_SET.write().unwrap();
+    ts.themes.insert(name.to_string(), theme);
+}
+
 /// Register a custom syntect theme from JSON or XML content.
 ///
 /// Automatically detects whether the content is a VSCode JSON theme
@@ -905,6 +934,168 @@ contexts:
     fn invalid_theme_content_is_an_error() {
         assert!(register_custom_theme("core-bad-theme-test", "this is not a theme").is_err());
         assert!(resolve_theme("core-bad-theme-test").is_none());
+    }
+
+    // -----------------------------------------------------------------------
+    // Prebuilt Syntect theme registration (register_syntect_theme)
+    // -----------------------------------------------------------------------
+
+    fn generated_syntect_theme(
+        bg: (u8, u8, u8),
+        keyword: (u8, u8, u8),
+        string_color: (u8, u8, u8),
+    ) -> Theme {
+        use std::str::FromStr;
+        use syntect::highlighting::{
+            Color, ScopeSelectors, StyleModifier, ThemeItem, ThemeSettings,
+        };
+
+        let color = |(r, g, b)| Color { r, g, b, a: 0xff };
+        let item = |scope: &str, rgb| ThemeItem {
+            scope: ScopeSelectors::from_str(scope).expect("valid scope selector"),
+            style: StyleModifier {
+                foreground: Some(color(rgb)),
+                ..Default::default()
+            },
+        };
+
+        Theme {
+            name: Some("Generated Test Theme".to_string()),
+            author: None,
+            settings: ThemeSettings {
+                background: Some(color(bg)),
+                foreground: Some(color((0xe0, 0xe0, 0xe0))),
+                ..Default::default()
+            },
+            scopes: vec![item("keyword", keyword), item("string", string_color)],
+        }
+    }
+
+    #[test]
+    fn register_syntect_theme_is_resolvable_and_used() {
+        let name = "core-syntect-theme-registration-test";
+        let theme =
+            generated_syntect_theme((0x11, 0x22, 0x33), (0xff, 0x00, 0x00), (0x00, 0x80, 0x00));
+        register_syntect_theme(name, theme.clone());
+
+        assert!(list_themes().iter().any(|t| t == name));
+        let resolved = resolve_theme(name).expect("registered theme should resolve");
+        assert_eq!(resolved.settings.background, theme.settings.background);
+        assert_eq!(theme_background(name).as_deref(), Some("#112233"));
+
+        let rust_snippet = "fn main() {\n    let s = \"hi\";\n}\n";
+        let spans = highlight_spans("rust", rust_snippet, name, &HighlightingMode::Attribute);
+        assert!(
+            spans.contains("#ff0000"),
+            "keyword color should be applied: {spans}"
+        );
+        assert!(
+            spans.contains("#008000"),
+            "string color should be applied: {spans}"
+        );
+
+        let wrapped = highlight_code("rust", rust_snippet, name, &HighlightingMode::Attribute);
+        assert!(
+            wrapped.contains("background-color: #112233"),
+            "theme background used: {wrapped}"
+        );
+        assert!(
+            wrapped.contains("#ff0000"),
+            "keyword color used in wrapped output: {wrapped}"
+        );
+
+        let python_snippet = "def greet():\n    return \"hello\"\n";
+        let spans = highlight_spans("python", python_snippet, name, &HighlightingMode::Attribute);
+        assert!(
+            spans.contains("#ff0000"),
+            "python keyword color applied: {spans}"
+        );
+        assert!(
+            spans.contains("#008000"),
+            "python string color applied: {spans}"
+        );
+    }
+
+    #[test]
+    fn register_syntect_theme_replaces_existing_theme() {
+        let name = "core-syntect-theme-replacement-test";
+        let snippet = "fn main() {\n    let s = \"hi\";\n}\n";
+
+        register_syntect_theme(
+            name,
+            generated_syntect_theme((0x01, 0x02, 0x03), (0xff, 0x00, 0x00), (0x11, 0x11, 0x11)),
+        );
+        let first = highlight_spans("rust", snippet, name, &HighlightingMode::Attribute);
+        assert!(
+            first.contains("#ff0000"),
+            "first keyword color applied: {first}"
+        );
+
+        register_syntect_theme(
+            name,
+            generated_syntect_theme((0x04, 0x05, 0x06), (0x00, 0x00, 0xff), (0x22, 0x22, 0x22)),
+        );
+        let resolved = resolve_theme(name).expect("replacement theme should resolve");
+        let bg = resolved.settings.background.expect("background set");
+        assert_eq!((bg.r, bg.g, bg.b), (0x04, 0x05, 0x06));
+        assert_eq!(theme_background(name).as_deref(), Some("#040506"));
+
+        let second = highlight_spans("rust", snippet, name, &HighlightingMode::Attribute);
+        assert!(
+            !second.contains("#ff0000"),
+            "old keyword color should be gone: {second}"
+        );
+        assert!(
+            second.contains("#0000ff"),
+            "replacement keyword color applied: {second}"
+        );
+
+        let wrapped = highlight_code("rust", snippet, name, &HighlightingMode::Attribute);
+        assert!(
+            wrapped.contains("background-color: #040506"),
+            "replacement background used: {wrapped}"
+        );
+        assert!(
+            !wrapped.contains("#010203"),
+            "old background should be gone: {wrapped}"
+        );
+    }
+
+    #[test]
+    fn register_syntect_theme_from_scope_rules_styles_html_renderer() {
+        let name = "core-syntect-scope-rule-html-test";
+        register_syntect_theme(
+            name,
+            generated_syntect_theme((0x20, 0x30, 0x40), (0xaa, 0xbb, 0xcc), (0xdd, 0xee, 0xff)),
+        );
+
+        let renderer_ext = highlighting_html_renderer_extension(HighlightingRendererOptions {
+            theme: name.to_string(),
+            ..Default::default()
+        });
+        let mut out = String::new();
+        let f = crate::new_markdown_to_html(
+            crate::parser::Options::default(),
+            html::Options::default(),
+            crate::parser::NO_EXTENSIONS,
+            renderer_ext,
+        );
+        f(
+            &mut out,
+            "```rust\nfn main() {\n    let s = \"hi\";\n}\n```",
+        )
+        .unwrap();
+
+        assert!(
+            out.contains("language-rust"),
+            "code block highlighted: {out}"
+        );
+        assert!(out.contains("#203040"), "theme background applied: {out}");
+        assert!(
+            out.contains("#aabbcc"),
+            "keyword scope color applied: {out}"
+        );
+        assert!(out.contains("#ddeeff"), "string scope color applied: {out}");
     }
 
     #[test]
