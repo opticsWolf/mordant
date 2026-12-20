@@ -9,8 +9,8 @@
 [![Rust](https://img.shields.io/badge/Rust-1.87+-orange)](https://www.rust-lang.org)
 [![Website](https://img.shields.io/badge/website-mordant-blue)](https://opticswolf.github.io/mordant/)
 
-> **Version:** 0.12.0 (Python and Rust crates in lockstep)  
-> **Rust crate:** mordant v0.12.0 on [crates.io](https://crates.io/crates/mordant) ([docs.rs](https://docs.rs/mordant)) — CommonMark 0.31.2 + GFM  
+> **Version:** 0.13.0 (Python and Rust crates in lockstep)
+> **Rust crate:** mordant v0.13.0 on [crates.io](https://crates.io/crates/mordant) ([docs.rs](https://docs.rs/mordant)) — CommonMark 0.31.2 + GFM
 > **Python:** 3.11+  
 > **Bindings:** PyO3 0.29
 
@@ -20,12 +20,12 @@ A fast CommonMark + GFM Markdown parser and renderer — available as a native R
 - [Quick Reference](docs/QUICKREF.md) — Python bindings quick reference
 - [Changelog](CHANGELOG.md) — Release history
 
-## What's New in 0.12.0
+## What's New in 0.13.0
 
-- **CJK-aware soft line breaks (Rust).** New `html::Options::line_break_strategy` with `LineBreakStrategy::SimpleEastAsian`, `CssText3`, and `Custom` strategies; `hard_wraps` still takes precedence. The new `ast::InlineChars` trait supplies visible boundary characters for built-in and extension inline nodes.
-- **Parser performance and correctness.** Ported upstream rushdown improvements: parse caching, simple-link fast path, unified linkify scanning, deep-nesting optimizations, and renderer fast paths, plus fixes for odd trailing backslashes, HTML block edge cases, rejected link titles, list marker nesting, and indented code block alignment.
-- **Chunker panic fix.** `MarkdownChunker` no longer panics when parser transforms leave top-level node positions out of order (e.g. `"/\n:\n-:\n- "`); extracted chunks now always have valid byte ranges (issue #1).
-- **Dependency refresh.** Upgraded `katex-rs 0.4.1` (KaTeX 0.18.5), `hashbrown 0.17.2`, `phf`/`phf_codegen 0.14.0`, `emojis 0.9.1`, `jsonc-parser 0.34.2`, and `comrak 1.4.0`, with a refreshed lockfile.
+- **Register prebuilt Syntect themes (Rust).** `highlighter::register_syntect_theme(name, theme)` inserts or replaces a `syntect::highlighting::Theme` in the process-global theme registry (`RwLock`) for use by highlighting, themed HTML rendering, and Mermaid theme derivation. Requires the `highlighter` feature.
+- **Standalone Mermaid SVG rendering (Rust).** `diagram::render_mermaid_svg(source, theme)` returns a bare `<svg>...</svg>` document, deriving colors from an optional Syntect theme via `derive_mermaid_theme`; errors and renderer panics become descriptive `Err` values. Requires the `diagram` feature.
+- **Panic-safe diagram fallback.** Server and hybrid HTML diagram rendering now share the same panic-catching SVG helper, so renderer panics fall back to the safe `<pre class="mermaid">` source (server) or client-side fallback (hybrid) instead of unwinding.
+- **Lockstep release.** The `mordant` crate and Python package are both versioned 0.13.0; the Python API is unchanged.
 - See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
 ## Features
@@ -104,7 +104,7 @@ The same engine is available as a native Rust library with no Python dependency:
 
 ```toml
 # Cargo.toml
-dependencies = { mordant = "0.12" }
+dependencies = { mordant = "0.13" }
 ```
 
 ```rust
@@ -136,14 +136,58 @@ markdown_to_html_string_with_options(&mut output, ":smile:", parser_opts, html_o
 | `emoji` | `:shortcode:` emoji parsing/rendering | `emojis` (always on) |
 | `footnotes` | PHP Markdown Extra footnotes | — |
 | `linter` | 25 markdownlint-style rules, fix engine, suppressions | requires `emoji` |
-| `diagram` | Mermaid diagrams: server SVG / client ESM / hybrid + theme derivation | `mermaid-rs-renderer`, `syntect`, `serde_json` |
+| `diagram` | Mermaid diagrams: server SVG / client ESM / hybrid, panic-safe fallback, standalone `render_mermaid_svg`, + theme derivation | `mermaid-rs-renderer`, `syntect`, `serde_json` |
 | `chunker` | Lazy AST chunk iterator (`MarkdownChunker`), owned + mmap sources | requires `diagram`, adds `memmap2` |
 | `math` | KaTeX math: fenced ```` ```math ```` / ```` ```latex ```` blocks, inline `$…$` / `$$…$$` | `katex-rs 0.4.1` (KaTeX 0.18.5) |
 | `definition-list` | PHP Markdown Extra definition lists (`<dl>/<dt>/<dd>`) | — |
 | `fenced-div` | Pandoc-style `::: divs` with classes and attributes | — |
 | `link-attributes` | `{#id .class}` attribute lists on links and images | — |
-| `highlighter` | Syntax highlighting via syntect-assets, VSCode theme conversion, custom `.sublime-syntax` registration | adds `syntect`, `syntect-assets`, `jsonc-parser`, `serde`, `serde_json` |
+| `highlighter` | Syntax highlighting via syntect-assets, VSCode/`.tmTheme`/prebuilt Syntect theme registration, custom `.sublime-syntax` registration | adds `syntect`, `syntect-assets`, `jsonc-parser`, `serde`, `serde_json` |
 | `no-std`/`alloc` | Embedded use without std (parser core only) | — |
+
+### Rust standalone helpers (0.13)
+
+Register a programmatically built Syntect theme (`highlighter` feature):
+
+```rust
+use mordant::highlighter::{highlight_code, register_syntect_theme, HighlightingMode};
+use syntect::highlighting::Theme;
+
+let theme = Theme::default(); // or build scopes/settings programmatically
+register_syntect_theme("host-generated", theme); // inserts or replaces by name
+
+let html = highlight_code(
+    "rust",
+    "fn main() {}",
+    "host-generated",
+    &HighlightingMode::Attribute,
+);
+```
+
+`register_syntect_theme` updates the process-global theme registry, so the theme
+is available to `resolve_theme`, `highlight_code`, `highlight_spans`, themed HTML
+rendering, and Mermaid theme derivation; `list_themes()` and `theme_background()`
+reflect it too. Constructing a `syntect::highlighting::Theme` directly requires a
+`syntect` 5.x dependency in your crate (mordant uses `syntect` 5.3).
+
+Render a standalone Mermaid SVG without an HTML wrapper (`diagram` feature):
+
+```rust
+use mordant::diagram::render_mermaid_svg;
+use mordant::highlighter::resolve_theme;
+
+let source = "flowchart TD\n    A[Start] --> B[Done]";
+let plain = render_mermaid_svg(source, None).unwrap(); // renderer default theme
+
+let theme = resolve_theme("Dracula").unwrap();
+let themed = render_mermaid_svg(source, Some(&theme)).unwrap(); // derived Mermaid colors
+assert!(themed.starts_with("<svg"));
+```
+
+`Some(theme)` derives Mermaid colors via `derive_mermaid_theme`; `None` uses the
+renderer's default theme. `render_mermaid_svg` returns a bare `<svg>...</svg>`
+document (no `<div class="mermaid">` wrapper) and converts renderer failures and
+panics into descriptive `Err` values.
 
 `Engine` and `Engines` are `#[non_exhaustive]`; use the constructors and
 `set()`/`without()` rather than struct literals. `parser_extensions()` is
@@ -199,7 +243,7 @@ python -m pytest tests/ -v
 
 ## Theme Loading
 
-Themes load from bundled `mordant/themes/`, `~/.mordant/themes/` (or `%APPDATA%/mordant/themes/` on Windows), and syntect-assets built-ins; register your own via `add_custom_theme(name, content)` (VSCode JSON and Sublime `.tmTheme` supported).
+Themes load from bundled `mordant/themes/`, `~/.mordant/themes/` (or `%APPDATA%/mordant/themes/` on Windows), and syntect-assets built-ins; register your own via `add_custom_theme(name, content)` in Python (VSCode JSON and Sublime `.tmTheme` supported). Rust callers can also register `.tmTheme`/VSCode content with `register_custom_theme(name, content)` or a prebuilt `syntect::highlighting::Theme` with `register_syntect_theme(name, theme)`.
 
 See [QUICKREF.md](docs/QUICKREF.md#theme-loading) for details.
 

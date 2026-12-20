@@ -1,7 +1,7 @@
 # Mordant Architecture
 
-> **Version:** 0.12.0 (Python and Rust crates in lockstep)  
-> **Rust crate:** mordant v0.12.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka (CommonMark 0.31.2 + GFM)  
+> **Version:** 0.13.0 (Python and Rust crates in lockstep)
+> **Rust crate:** mordant v0.13.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka (CommonMark 0.31.2 + GFM)
 > **Bindings:** PyO3 0.29 (Python 3.11+)  
 > **Tests:** 1288 Python tests plus the full Rust unit/integration/spec suite (all engines)
 
@@ -16,7 +16,7 @@ Mordant is a fast CommonMark + GFM Markdown parser and renderer — available as
 - **YAML frontmatter:** Metadata extraction via `yaml-peg`
 - **GFM support:** Tables, task lists, strikethrough (linkify disabled by default; enable with `GfmOptions.all()`)
 - **Emoji support:** Shortcode-based emoji rendering (`:joy:`, `:heart:`, etc.)
-- **Diagram support:** Mermaid diagram rendering from code blocks
+- **Diagram support:** Mermaid diagram rendering from code blocks (server SVG / client ESM / hybrid, plus standalone Rust `render_mermaid_svg` with panic-safe error handling)
 - **Footnote support:** PHP Markdown Extra style footnotes (`[^1]`, `[^named]`)
 - **Lint engine:** 25 rules (MD001, MD009, MD012, MD024, MD025, MD040, MD042, MD045, MD047, MD010, MD018–MD021, MD030, MD031, MD032, MD033, MD034, MD036, MD037, MD038, MD039, MD041, MD043, MD044, MD046, MD048, MD049) with diagnostics, fix engine, config, and suppression
 - **Batch API:** `lint_many()` / `fix_many()` for parallel file processing via `rayon`
@@ -24,7 +24,7 @@ Mordant is a fast CommonMark + GFM Markdown parser and renderer — available as
 - **CLI:** `python -m mordant` with `--fix`, `--dry-run`, `--format` (human/json/github), `--config`, `--enable`, `--disable`
 - **GIL release:** Parse, render, and batch lint/fix operations run without the GIL for multi-threaded parallelism
 - **Syntax highlighting:** `Highlighter` class with `Attribute`/`Class` modes via syntect-assets (bat's syntaxes/themes)
-- **Theme system:** `add_custom_theme()` for VSCode JSON and Sublime `.tmTheme` files; `list_themes()` and `list_syntaxes()` for introspection
+- **Theme system:** `add_custom_theme()` for VSCode JSON and Sublime `.tmTheme` files (Rust also `register_custom_theme()` and prebuilt `register_syntect_theme()`); `list_themes()` and `list_syntaxes()` for introspection
 - **Rule introspection:** `lint_rules()` returns `RuleMetadata` for all 25 lint rules
 - **Document methods:** `doc.lint()` and `doc.fix()` for linting/fixing already-parsed documents
 - **CJK line-break control:** Rust `html::Options::line_break_strategy` with `SimpleEastAsian`, `CssText3`, and `Custom` strategies
@@ -48,11 +48,11 @@ mordant/                          # Monorepo: core Rust crate + Python bindings
 │   ├── emoji.rs                  # [emoji] Emoji shortcode inline parser + renderer + tests
 │   ├── footnote.rs               # [footnotes] Footnote AST data + parser/renderer extensions
 │   ├── linter.rs                 # [linter] 25 MD rules, fix engine (re-parse loop), config, suppressions + tests
-│   ├── diagram.rs                # [diagram] Mermaid parser/renderer (server SVG / client ESM / hybrid)
+│   ├── diagram.rs                # [diagram] Mermaid parser/renderer (server SVG / client ESM / hybrid), standalone render_mermaid_svg, shared panic-catching SVG helper
 │   ├── mermaid_theme.rs          # [diagram] syntect → Mermaid theme derivation + tests
 │   ├── chunker.rs                # [chunker] MarkdownChunker engine, TextSource (owned/mmap) + tests
 │   ├── math.rs                   # [math] KaTeX rendering, fenced + inline math extensions + tests
-│   ├── highlighter.rs            # [highlighter] syntect highlighting, theme/syntax registries, custom syntax registration, detection + tests
+│   ├── highlighter.rs            # [highlighter] syntect highlighting, process-global theme/syntax registries (RwLock), register_syntect_theme/register_custom_theme/custom syntax registration, detection + tests
 │   └── vscode_theme.rs           # [highlighter] VSCode JSON/JSONC theme converter
 ├── Cargo.toml                    # Core crate: optional deps per feature (yaml-peg, katex-rs,
 │                                 #   mermaid-rs-renderer, syntect, memmap2, ...)
@@ -269,6 +269,8 @@ W: TextWrite (String by default)
 **Soft line-break strategies.** When `line_break_strategy` is set, the HTML renderer calls its `soft_line_break(last, first)` decision for each soft break, where `last`/`first` come from neighboring inline nodes' `InlineChars` boundaries. `SimpleEastAsian` suppresses a break between two East Asian wide characters, `CssText3` follows CSS Text Module Level 3 with CJK enhancements, and `Custom` delegates to a user function. Rendering falls back to normal newline output when unset.
 
 **New in 0.12:** parser caching, simple-link fast path, unified linkify scanning, and deep-nesting optimizations; chunker source-offset sorting and range guards; and dependency updates listed in §11.1.
+
+**New in 0.13:** Rust `highlighter::register_syntect_theme(name, theme)` inserts or replaces a prebuilt `syntect::highlighting::Theme` in the process-global `RwLock`-protected theme registry, immediately available to resolve/highlighting functions, themed HTML rendering, and Mermaid theme derivation. Rust `diagram::render_mermaid_svg(source, theme)` returns a bare `<svg>...</svg>` document (optionally deriving Mermaid colors from a Syntect theme) and converts renderer failures and panics into descriptive `Err` values. The diagram HTML renderer's server and hybrid modes now share the same internal panic-catching SVG helper, falling back safely to `<pre class="mermaid">` instead of unwinding.
 
 **Diagram theming.** `DiagramHtmlRendererOptions(theme="<name>")` derives Mermaid colors from a code-highlighting (syntect) theme. The name resolves as a union: built-in mermaid presets (`modern`/`mermaid_default`/`dark`/`forest`/`neutral`) are used natively; any syntect theme is derived into a custom `base` theme (`derive_mermaid_theme` in `mermaid_theme.rs`). A `theme=` kwarg on `markdown_to_html` fans out to both code highlighting and diagrams, with explicit per-param args taking precedence. An explicit `engines=` set is authoritative for enablement: legacy `theme=` enables highlighting only when no explicit engine set was supplied.
 
@@ -1307,7 +1309,17 @@ Diagrams are stored as `Extension` AST nodes containing `Diagram`:
 
 ### 7.11.5. DiagramHtmlRenderer
 
-The diagram HTML renderer converts `Diagram` nodes to HTML:
+The diagram HTML renderer converts `Diagram` nodes to HTML. Depending on
+`render_mode`:
+
+- **Server (default):** emits `<div class="mermaid"><svg>...</svg></div>` using
+  `mermaid-rs-renderer`. Renderer errors and panics are caught through the shared
+  internal `render_mermaid_svg_with_theme` helper and fall back to safe source
+  output: `<pre class="mermaid">...</pre>`.
+- **Client (legacy):** emits `<pre class="mermaid">...</pre>` and flags the
+  post-render hook to inject the Mermaid.js ESM script.
+- **Hybrid:** tries server SVG rendering first; on renderer error or panic it
+  falls back to client-side `<pre class="mermaid">` output with script injection.
 
 ```html
 <pre class="mermaid">
@@ -1315,6 +1327,14 @@ graph LR
     A --- B
 </pre>
 ```
+
+**Standalone Rust helper (0.13).** `diagram::render_mermaid_svg(source:
+&str, theme: Option<&syntect::highlighting::Theme>) -> Result<String, String>`
+renders Mermaid source directly to a bare `<svg>...</svg>` document with no
+HTML wrapper. `Some(theme)` derives colors with `derive_mermaid_theme`; `None`
+uses the renderer default. It wraps failures and panics with `catch_unwind`,
+returning descriptive `Err` strings instead of unwinding. Requires the
+`diagram` feature (which provides `syntect`).
 
 ### 7.11.6. DiagramPostRenderHook
 
@@ -1635,6 +1655,7 @@ Source Code
 | **Embedded** | `mordant/themes/` (package, 55 files) | `.tmTheme` + `.json` |
 | **User** | `~/.mordant/themes/` or `%APPDATA%/mordant/themes/` | `.tmTheme` + `.json` |
 | **Built-in** | `syntect-assets` | Syntect format |
+| **Runtime registry** | In-memory `RwLock<ThemeSet>` (`THEME_SET`) | `register_custom_theme` / `register_syntect_theme` |
 
 ### 9.3. VSCode JSON Theme Support
 
@@ -1663,6 +1684,20 @@ JSONC (with comments) is supported via `jsonc-parser`. Failed loads print warnin
 | `add_custom_theme(name, content)` | Register a theme from JSON or XML content |
 | `list_themes()` | List all available themes |
 | `list_syntaxes()` | List all available syntax languages (~198) |
+
+### 9.5. Rust Theme Registry and Prebuilt Themes (0.13)
+
+The core crate keeps themes in a process-global `RwLock<ThemeSet>`
+(`THEME_SET`). Highlighting and resolution take a read lock; registration takes
+a write lock, so replacements are visible to subsequent calls. In addition to
+`register_custom_theme(name, content)` (VSCode JSON / `.tmTheme` content),
+`highlighter::register_syntect_theme(name: &str, theme: Theme)` inserts or
+deterministically replaces a prebuilt `syntect::highlighting::Theme` under
+`name`. Registered themes are available to `resolve_theme`, `highlight_code`,
+`highlight_spans`, themed HTML rendering, and Mermaid theme derivation, and are
+visible through `list_themes()` and `theme_background()`. Requires the
+`highlighter` feature. The Python API is unchanged in 0.13 (Python uses
+`add_custom_theme` for serialized themes).
 
 ---
 
@@ -1913,6 +1948,10 @@ Auto-detection logic:
 3. Try plist XML fallback
 4. Try VSCode JSON fallback
 
+Rust-only (0.13): `register_syntect_theme(name, theme)` registers a prebuilt
+`syntect::highlighting::Theme` directly in the same global registry, replacing
+any existing theme with that name. See §9.5.
+
 ### 10.4. Built-in Themes
 
 Built-in themes are loaded from `syntect-assets` (bat's updated themes) via `load_builtin_themes()` at the Rust level. These are pre-compiled syntect themes and don't require format detection.
@@ -1948,7 +1987,7 @@ but is not a supported embedded configuration. This will be inverted to a
 
 | Dependency | Version | Purpose |
 |------------|---------|---------|
-| `mordant` | 0.12.0 (path dep, all features) | Core crate |
+| `mordant` | 0.13.0 (path dep, all features) | Core crate |
 | `pyo3` | 0.29 | Python bindings |
 | `rayon` | 1.10 | Parallel batch lint/fix |
 

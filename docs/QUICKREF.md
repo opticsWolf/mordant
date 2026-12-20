@@ -1,7 +1,7 @@
 # Mordant Quick Reference
 
-> **Version:** 0.12.0 (Python and Rust crates in lockstep)  
-> **Rust crate:** mordant v0.12.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka  
+> **Version:** 0.13.0 (Python and Rust crates in lockstep)
+> **Rust crate:** mordant v0.13.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka
 > **Import:** `import mordant`
 
 ---
@@ -506,6 +506,80 @@ html = f'<pre style="background: {bg}"><code>{spans}</code></pre>'
 
 ---
 
+## Rust Standalone Helpers (0.13)
+
+These helpers are additions to the Rust crate; the Python-facing API is
+unchanged in 0.13.0.
+
+### `highlighter::register_syntect_theme(name: &str, theme: syntect::highlighting::Theme)`
+
+Registers or replaces a prebuilt Syntect theme in the process-global theme
+registry (an internal `RwLock`; `&str` name, `Theme` ownership). An existing
+entry with the same name is replaced deterministically, and the theme is
+available to `resolve_theme`, `highlight_code`, `highlight_spans`, themed HTML
+rendering, and Mermaid theme derivation, as well as `list_themes()` and
+`theme_background()`. Requires the `highlighter` cargo feature; building a
+`syntect::highlighting::Theme` directly requires adding `syntect` 5.x as a
+dependency (mordant uses `syntect` 5.3).
+
+```rust
+use mordant::highlighter::{highlight_code, register_syntect_theme, HighlightingMode};
+use syntect::highlighting::{Color, Theme, ThemeSettings};
+use std::str::FromStr;
+use syntect::highlighting::{ScopeSelectors, StyleModifier, ThemeItem};
+
+let mut theme = Theme::default();
+theme.name = Some("Programmatic".to_string());
+theme.settings = ThemeSettings {
+    background: Some(Color { r: 0x11, g: 0x22, b: 0x33, a: 0xff }),
+    foreground: Some(Color { r: 0xee, g: 0xee, b: 0xee, a: 0xff }),
+    ..Default::default()
+};
+theme.scopes = vec![ThemeItem {
+    scope: ScopeSelectors::from_str("keyword").unwrap(),
+    style: StyleModifier {
+        foreground: Some(Color { r: 0xff, g: 0x00, b: 0x00, a: 0xff }),
+        ..Default::default()
+    },
+}];
+
+register_syntect_theme("programmatic", theme);
+let html = highlight_code("rust", "fn main() {}", "programmatic", &HighlightingMode::Attribute);
+```
+
+### `diagram::render_mermaid_svg(source: &str, theme: Option<&syntect::highlighting::Theme>) -> Result<String, String>`
+
+Renders Mermaid source to a standalone bare `<svg>...</svg>` document — no
+HTML and no `<div class="mermaid">` wrapper. `Some(theme)` derives Mermaid
+colors via `derive_mermaid_theme` (matching the themed HTML renderer); `None`
+uses the renderer's default theme. Renderer failures return descriptive `Err`
+values, and renderer panics are caught and converted to `Err` instead of
+unwinding. Requires the `diagram` cargo feature (which makes `syntect`
+available through that feature).
+
+```rust
+use mordant::diagram::render_mermaid_svg;
+use mordant::highlighter::resolve_theme;
+
+let source = "flowchart TD\n    A[Start] --> B[Done]";
+
+let svg = render_mermaid_svg(source, None).unwrap();
+let dracula = resolve_theme("Dracula").unwrap();
+let themed = render_mermaid_svg(source, Some(&dracula)).unwrap();
+assert!(svg.starts_with("<svg") && themed.contains("<svg"));
+
+// Invalid source or a renderer panic returns Err (never unwinds)
+let err = render_mermaid_svg("not a mermaid diagram", None).unwrap_err();
+assert!(!err.is_empty());
+```
+
+The diagram HTML renderer in server and hybrid modes uses the same internal
+panic-catching SVG helper: server mode falls back to `<pre class="mermaid">`
+source on error/panic, and hybrid mode falls back to client-side `<pre>` output
+with Mermaid.js script injection.
+
+---
+
 ## Walker API
 
 ```python
@@ -787,13 +861,14 @@ opts = mordant.DiagramHtmlRendererOptions(
 opts = mordant.DiagramHtmlRendererOptions(render_mode="server")
 html = mordant.markdown_to_html("```mermaid\ngraph LR\nA --- B\n```", diagram_render_opts=opts)
 # Output: <div class="mermaid"><svg>...</svg></div>
+# Renderer errors/panics fall back to the safe <pre class="mermaid"> source (no unwinding)
 
 # Client mode (legacy): raw <pre> + script tag
 opts = mordant.DiagramHtmlRendererOptions(render_mode="client")
 html = mordant.markdown_to_html("```mermaid\ngraph LR\nA --- B\n```", diagram_render_opts=opts)
 # Output: <pre class="mermaid">...</pre> + <script type="module">...</script>
 
-# Hybrid mode: try server, fallback to client
+# Hybrid mode: try server, fallback to client on renderer error/panic
 opts = mordant.DiagramHtmlRendererOptions(render_mode="hybrid")
 
 # Custom CDN URL (only matters for client/hybrid fallback)
@@ -1346,6 +1421,13 @@ mkdir -p ~/.mordant/themes
 ```
 
 JSON themes are parsed through the same VSCode theme conversion pipeline (`parse_vscode_theme_jsonc` → `vscode_theme_to_syntect`). Failed loads print a warning to stderr but don't crash.
+
+> **Rust users (0.13):** in addition to `register_custom_theme(name, content)` for
+> `.tmTheme`/VSCode content, `mordant::highlighter::register_syntect_theme(name, theme)`
+> registers a prebuilt `syntect::highlighting::Theme` in the same process-global
+> registry (replacing any existing theme under that name). Registered themes are
+> available to highlighting, themed HTML rendering, and Mermaid theme derivation.
+> See [Rust Standalone Helpers (0.13)](#rust-standalone-helpers-013).
 
 ---
 

@@ -7,8 +7,12 @@
 [![crates.io](https://img.shields.io/crates/v/mordant)](https://crates.io/crates/mordant)
 [![Rust](https://img.shields.io/badge/Rust-1.87+-orange)](https://www.rust-lang.org)
 
-> **Version:** 0.12.0 (Python and Rust crates in lockstep)
+> **Version:** 0.13.0 (Python and Rust crates in lockstep)
 > **Python:** 3.11+ · **Bindings:** PyO3 0.29
+
+> **0.13.0 note:** the Python API is unchanged. The Rust core in this release adds
+> `register_syntect_theme` (`highlighter` feature) and `render_mermaid_svg`
+> (`diagram` feature), and makes server/hybrid Mermaid rendering panic-safe.
 
 A fast CommonMark + GFM Markdown parser and renderer for Python, powered by the [`mordant`](https://crates.io/crates/mordant) Rust library — itself built on the [rushdown](https://github.com/yuin/rushdown) engine by Yusuke Inuzuka.
 

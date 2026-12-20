@@ -4,6 +4,44 @@ All notable changes to `mordant`. The Rust crate (`mordant` on crates.io) and
 the Python package (`mordant` on PyPI) share the same version number
 (lockstep versioning since 0.9.0).
 
+## [0.13.0]
+
+### Added
+
+- Rust `highlighter::register_syntect_theme(name: &str, theme: Theme)` registers or
+  replaces a prebuilt `syntect::highlighting::Theme` directly in the process-global
+  theme registry (protected by an internal `RwLock`). An existing entry with the same
+  name is replaced deterministically, and the theme is immediately available to
+  `resolve_theme`, `highlight_code`, `highlight_spans`, themed HTML rendering, and
+  Mermaid theme derivation, as well as `list_themes()` and `theme_background()`.
+  This is the in-memory counterpart to `register_custom_theme` for hosts that
+  generate themes programmatically instead of serializing `.tmTheme` or VSCode JSON.
+  Requires the `highlighter` feature.
+- Rust `diagram::render_mermaid_svg(source: &str, theme: Option<&syntect::highlighting::Theme>)
+  -> Result<String, String>` renders Mermaid source to a standalone bare
+  `<svg>...</svg>` document with no HTML or `<div class="mermaid">` wrapper.
+  `Some(theme)` derives Mermaid colors via `derive_mermaid_theme` (matching themed HTML
+  rendering); `None` uses the renderer's default theme (matching unthemed HTML
+  rendering). Renderer failures return descriptive `Err` values, and renderer panics
+  are caught with `catch_unwind` and converted to `Err` instead of unwinding.
+  Requires the `diagram` feature (which provides `syntect`).
+
+### Changed
+
+- The diagram HTML renderer now routes server and hybrid Mermaid SVG rendering
+  through the shared internal panic-catching SVG helper used by `render_mermaid_svg`.
+  In server mode, a renderer error or panic falls back to the safe
+  `<pre class="mermaid">...</pre>` source output instead of unwinding. In hybrid mode,
+  a renderer error or panic falls back to the client-side `<pre class="mermaid">`
+  output with Mermaid.js script injection.
+- The `mordant` crate and Python package are versioned 0.13.0 in lockstep.
+
+### Migration
+
+- These are additive Rust APIs; no existing Rust signatures changed and the Python
+  API is unchanged. Rust callers can adopt `register_syntect_theme` and
+  `render_mermaid_svg` without changing existing highlighting or diagram code.
+
 ## [0.12.0]
 
 ### Added
