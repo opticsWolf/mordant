@@ -261,7 +261,7 @@ where
 // -----------------------------------------------------------------------------
 
 use crate::as_extension_data;
-use crate::ast::{pp_indent, KindData, NodeKind, NodeType, PrettyPrint};
+use crate::ast::{pp_indent, InlineChars, KindData, NodeKind, NodeType, PrettyPrint};
 use crate::parser::{
     self, AnyInlineParser, InlineParser, Parser, ParserExtension, ParserExtensionFn, ParserOptions,
     PRIORITY_EMPHASIS,
@@ -309,6 +309,8 @@ impl PrettyPrint for MathData {
         writeln!(w, "{}display: {}", pp_indent(level), self.display)
     }
 }
+
+impl InlineChars for MathData {}
 
 impl From<MathData> for KindData {
     fn from(m: MathData) -> Self {

@@ -3,7 +3,7 @@
 //! Parses :shortcode: style emojis and renders them as Unicode characters
 //! or custom HTML templates.
 
-use crate::ast::{Arena, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus, pp_indent};
+use crate::ast::{Arena, InlineChars, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus, pp_indent};
 use crate::parser::{self, AnyInlineParser, InlineParser, Parser, ParserExtension, ParserOptions, PRIORITY_EMPHASIS};
 use crate::renderer::{self, html::{self as html_mod, Renderer, RendererExtension, RendererExtensionFn}, NodeRenderer, RendererOptions, RenderNode, TextWrite};
 use crate::text::{BlockReader, Reader};
@@ -71,6 +71,8 @@ impl PrettyPrint for EmojiData {
         )
     }
 }
+
+impl InlineChars for EmojiData {}
 
 impl From<EmojiData> for KindData {
     fn from(e: EmojiData) -> Self {

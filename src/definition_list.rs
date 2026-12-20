@@ -21,7 +21,7 @@ use core::any::TypeId;
 use core::fmt;
 use std::fmt::Write;
 
-use crate::ast::{Arena, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus};
+use crate::ast::{Arena, InlineChars, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus};
 use crate::parser::{
     self, AnyParagraphTransformer, NoParserOptions, ParagraphTransformer, Parser, ParserExtension,
     ParserExtensionFn,
@@ -54,6 +54,8 @@ impl PrettyPrint for DefinitionList {
     }
 }
 
+impl InlineChars for DefinitionList {}
+
 impl From<DefinitionList> for KindData {
     fn from(n: DefinitionList) -> Self {
         KindData::Extension(Box::new(n))
@@ -80,6 +82,8 @@ impl PrettyPrint for DefinitionTerm {
     }
 }
 
+impl InlineChars for DefinitionTerm {}
+
 impl From<DefinitionTerm> for KindData {
     fn from(n: DefinitionTerm) -> Self {
         KindData::Extension(Box::new(n))
@@ -105,6 +109,8 @@ impl PrettyPrint for DefinitionDescription {
         Ok(())
     }
 }
+
+impl InlineChars for DefinitionDescription {}
 
 impl From<DefinitionDescription> for KindData {
     fn from(n: DefinitionDescription) -> Self {

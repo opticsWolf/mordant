@@ -13,7 +13,7 @@
 //! [^named]: And that's a named footnote.
 //! ```
 
-use crate::ast::{Arena, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus, pp_indent};
+use crate::ast::{Arena, InlineChars, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus, pp_indent};
 use crate::parser::{self, AnyBlockParser, AnyInlineParser, BlockParser, InlineParser, NoParserOptions, Parser, ParserExtension, ParserExtensionFn, PRIORITY_LINK, PRIORITY_LIST};
 use crate::renderer::{self, html, PostRender, Render, RenderNode, TextWrite, NodeRendererRegistry, BoxRenderNode, NodeRenderer, RendererOptions};
 use crate::renderer::html::{Renderer, RendererExtension, RendererExtensionFn};
@@ -91,6 +91,8 @@ impl PrettyPrint for FootnoteReference {
     }
 }
 
+impl InlineChars for FootnoteReference {}
+
 impl From<FootnoteReference> for KindData {
     fn from(e: FootnoteReference) -> Self {
         KindData::Extension(Box::new(e))
@@ -156,6 +158,8 @@ impl PrettyPrint for FootnoteDefinition {
         writeln!(w, "{}References: {:?}", pp_indent(level), self.references())
     }
 }
+
+impl InlineChars for FootnoteDefinition {}
 
 impl From<FootnoteDefinition> for KindData {
     fn from(e: FootnoteDefinition) -> Self {

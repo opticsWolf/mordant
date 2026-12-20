@@ -10,7 +10,7 @@
 //! - **hybrid**: Try server-side rendering; fall back to client-side
 //!   (Mermaid.js ESM) if server rendering fails.
 
-use crate::ast::{Arena, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus, pp_indent};
+use crate::ast::{Arena, InlineChars, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus, pp_indent};
 use crate::parser::{self, AnyAstTransformer, AstTransformer, ParserOptions};
 use crate::renderer::{self, html, PostRender, Render, RenderNode, TextWrite, NodeRendererRegistry, BoxRenderNode, NodeRenderer, RendererOptions};
 use crate::renderer::html::{RendererExtension, RendererExtensionFn};
@@ -90,6 +90,8 @@ impl PrettyPrint for Diagram {
         writeln!(w, "{}]", pp_indent(level))
     }
 }
+
+impl InlineChars for Diagram {}
 
 impl From<Diagram> for KindData {
     fn from(d: Diagram) -> Self {

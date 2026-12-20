@@ -27,7 +27,7 @@ use core::fmt;
 use std::fmt::Write;
 
 use crate::ast::{
-    pp_indent, Arena, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus,
+    pp_indent, Arena, InlineChars, KindData, NodeKind, NodeRef, NodeType, PrettyPrint, WalkStatus,
 };
 use crate::parser::{
     self, AnyBlockParser, BlockParser, NoParserOptions, Parser, ParserExtension, ParserExtensionFn,
@@ -74,6 +74,8 @@ impl PrettyPrint for FencedDiv {
         writeln!(w, "{}FenceLength: {}", pp_indent(level), self.fence_length)
     }
 }
+
+impl InlineChars for FencedDiv {}
 
 impl From<FencedDiv> for KindData {
     fn from(n: FencedDiv) -> Self {
