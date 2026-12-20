@@ -1,6 +1,6 @@
 [package]
 name = "mordant"
-version = "0.11.0"
+version = "0.12.0"
 authors = ["Yusuke Inuzuka <yuin@inforno.net>", "opticsWolf"]
 edition = "2021"
 rust-version = "1.87"

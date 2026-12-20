@@ -9,8 +9,8 @@
 [![Rust](https://img.shields.io/badge/Rust-1.87+-orange)](https://www.rust-lang.org)
 [![Website](https://img.shields.io/badge/website-mordant-blue)](https://opticswolf.github.io/mordant/)
 
-> **Version:** 0.11.0 (Python and Rust crates in lockstep)  
-> **Rust crate:** mordant v0.11.0 on [crates.io](https://crates.io/crates/mordant) ([docs.rs](https://docs.rs/mordant)) — CommonMark 0.31.2 + GFM  
+> **Version:** 0.12.0 (Python and Rust crates in lockstep)  
+> **Rust crate:** mordant v0.12.0 on [crates.io](https://crates.io/crates/mordant) ([docs.rs](https://docs.rs/mordant)) — CommonMark 0.31.2 + GFM  
 > **Python:** 3.11+  
 > **Bindings:** PyO3 0.29
 
@@ -20,12 +20,12 @@ A fast CommonMark + GFM Markdown parser and renderer — available as a native R
 - [Quick Reference](docs/QUICKREF.md) — Python bindings quick reference
 - [Changelog](CHANGELOG.md) — Release history
 
-## What's New in 0.11.0
+## What's New in 0.12.0
 
-- **Runtime engine switches.** Every engine ships in the wheel; all except syntax highlighting are on by default. Pass `engines=mordant.Engines.none()` / `.only([...])` / `.without([...])` (or set `engines=` on `ParseOptions` / `RenderOptions`) in Python, or use `mordant::Engines` (also available as `mordant::extensions::Engines`) in Rust. Syntax highlighting stays opt-in via `Engines.all()` to preserve 0.10 output.
-- **Structured render options.** `RenderOptions` now accepts nested `emoji=`, `diagram=`, `footnote=`, `math=` and `highlighter=` settings; the old top-level kwargs still work.
-- **New syntax extensions.** Definition lists, fenced divs, and link attributes (`{#id .class}`), each independently disableable.
-- **KaTeX upgrade.** `katex-rs 0.3.0` (KaTeX 0.18.5); `mordant.KATEX_VERSION` reports the bundled CSS version. Dependency range is now `>=0.3.0, <0.4.0`.
+- **CJK-aware soft line breaks (Rust).** New `html::Options::line_break_strategy` with `LineBreakStrategy::SimpleEastAsian`, `CssText3`, and `Custom` strategies; `hard_wraps` still takes precedence. The new `ast::InlineChars` trait supplies visible boundary characters for built-in and extension inline nodes.
+- **Parser performance and correctness.** Ported upstream rushdown improvements: parse caching, simple-link fast path, unified linkify scanning, deep-nesting optimizations, and renderer fast paths, plus fixes for odd trailing backslashes, HTML block edge cases, rejected link titles, list marker nesting, and indented code block alignment.
+- **Chunker panic fix.** `MarkdownChunker` no longer panics when parser transforms leave top-level node positions out of order (e.g. `"/\n:\n-:\n- "`); extracted chunks now always have valid byte ranges (issue #1).
+- **Dependency refresh.** Upgraded `katex-rs 0.4.1` (KaTeX 0.18.5), `hashbrown 0.17.2`, `phf`/`phf_codegen 0.14.0`, `emojis 0.9.1`, `jsonc-parser 0.34.2`, and `comrak 1.4.0`, with a refreshed lockfile.
 - See [CHANGELOG.md](CHANGELOG.md) for the full history.
 
 ## Features
@@ -33,6 +33,7 @@ A fast CommonMark + GFM Markdown parser and renderer — available as a native R
 - **Blazing fast.** One of the fastest Markdown parsers for Python — up to 55x faster than python-markdown on large documents.
 - **Full AST access.** Parse markdown to a `Document` with complete tree traversal — navigate parent, children, siblings, access all node kinds.
 - **CommonMark + GFM.** Fully compliant with CommonMark 0.31.2 and GitHub Flavored Markdown (tables, task lists, strikethrough; autolink disabled by default, enable with `GfmOptions.all()`).
+- **CJK-aware line breaks.** Rust renderer option `line_break_strategy` supports East Asian wide, CSS Text 3, and custom soft-line-break rules with `InlineChars` boundary detection.
 - **YAML frontmatter.** Extract metadata with full type preservation (null, bool, int, float, str, list, dict).
 - **Multi-threaded.** Parse and render release the GIL — scale ~4.0x linearly with thread count. Batch `lint_many()` / `fix_many()` parallelize via rayon.
 - **Emoji, math, diagrams, footnotes.** Shortcode emoji (`:joy:`) with blacklists and templates; LaTeX via KaTeX 0.18.5 (fenced blocks, inline math, `render_math()`); Mermaid diagrams as server-side SVG by default; PHP Markdown Extra footnotes.
@@ -103,7 +104,7 @@ The same engine is available as a native Rust library with no Python dependency:
 
 ```toml
 # Cargo.toml
-dependencies = { mordant = "0.11" }
+dependencies = { mordant = "0.12" }
 ```
 
 ```rust
@@ -137,7 +138,7 @@ markdown_to_html_string_with_options(&mut output, ":smile:", parser_opts, html_o
 | `linter` | 25 markdownlint-style rules, fix engine, suppressions | requires `emoji` |
 | `diagram` | Mermaid diagrams: server SVG / client ESM / hybrid + theme derivation | `mermaid-rs-renderer`, `syntect`, `serde_json` |
 | `chunker` | Lazy AST chunk iterator (`MarkdownChunker`), owned + mmap sources | requires `diagram`, adds `memmap2` |
-| `math` | KaTeX math: fenced ```` ```math ```` / ```` ```latex ```` blocks, inline `$…$` / `$$…$$` | `katex-rs 0.3.0` (KaTeX 0.18.5) |
+| `math` | KaTeX math: fenced ```` ```math ```` / ```` ```latex ```` blocks, inline `$…$` / `$$…$$` | `katex-rs 0.4.1` (KaTeX 0.18.5) |
 | `definition-list` | PHP Markdown Extra definition lists (`<dl>/<dt>/<dd>`) | — |
 | `fenced-div` | Pandoc-style `::: divs` with classes and attributes | — |
 | `link-attributes` | `{#id .class}` attribute lists on links and images | — |

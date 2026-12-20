@@ -4,6 +4,60 @@ All notable changes to `mordant`. The Rust crate (`mordant` on crates.io) and
 the Python package (`mordant` on PyPI) share the same version number
 (lockstep versioning since 0.9.0).
 
+## [0.12.0]
+
+### Added
+
+- Rust HTML renderer soft line-break strategies: `html::Options::line_break_strategy`
+  accepts `LineBreakStrategy::SimpleEastAsian`, `CssText3`, or `Custom(SoftLineBreakFn)`.
+  `hard_wraps` keeps precedence over the strategy, and the renderer falls back to
+  normal soft-break behavior when no strategy is set. CJK/East Asian width helpers
+  back the built-in strategies.
+- `ast::InlineChars`, a boundary-character trait for inline nodes and `ExtensionData`.
+  Built-in inline kinds implement it (text and code spans use decoded values, raw
+  HTML uses `<`/`>`, auto links use their link text, and other inline nodes inspect
+  their descendants). Custom extension data types must implement `InlineChars`;
+  block-only extensions can use the default methods.
+
+### Changed
+
+- Upgraded direct dependencies: `hashbrown` 0.17.2, `phf`/`phf_codegen` 0.14.0,
+  `emojis` 0.9.1, `katex-rs` 0.4.1 (KaTeX 0.18.5), `jsonc-parser` 0.34.2, and
+  dev-dependency `comrak` 1.4.0. Refreshed `Cargo.lock` to the latest
+  semver-compatible versions and aligned the Python binding's direct dependencies.
+- Removed the redundant `package.homepage` field from `Cargo.toml` (same as
+  `package.repository`).
+- Parser and renderer performance work ported from upstream rushdown: parse cache
+  for delimiters/scans, simple-link fast path, unified linkify scanning, deep-nesting
+  optimizations, source-size hints, faster attribute parsing, a memchr-based escaped
+  text renderer path, and stack-buffered ordered-list starts.
+- The `mordant` crate and Python package are versioned 0.12.0 in lockstep.
+
+### Fixed
+
+- `MarkdownChunker` no longer panics when parser transforms leave top-level nodes
+  out of source order. Extracted nodes are sorted by source offset before ranges
+  are derived, ranges are clamped, invalid positions are discarded, and all source
+  slices are guarded. Fixes input `"/\n:\n-:\n- "` and other reinforced cases
+  (issue #1).
+- Parser fixes from upstream rushdown: an odd number of trailing backslashes before
+  a newline is an escaped backslash plus a hard line break; rejected link titles no
+  longer consume the remaining text; type-1 HTML blocks reject self-closing tags;
+  closing tags with `/>` are not HTML blocks; type-7 HTML blocks may start with
+  closing tags; only a blank-line empty item lets a list marker nest; indented code
+  blocks align to `indent_position_padding`; all ASCII whitespace terminates a code
+  block language; and attribute parsing handles more edge cases.
+- `MarkdownChunker` invalid or synthetic source positions are skipped instead of
+  producing malformed chunks.
+
+### Migration
+
+- Custom Rust extension data types must implement `ast::InlineChars` (the default
+  `first_char`/`last_char` methods work for block-only extensions).
+- Rust renderer code that relies on constructor/struct-literal patterns for
+  `html::Options` should continue to use `..Default::default()` when adding the new
+  `line_break_strategy` field.
+
 ## [0.11.0]
 
 ### Added

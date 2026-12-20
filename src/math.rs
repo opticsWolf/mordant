@@ -37,10 +37,10 @@ static KATEX: LazyLock<KatexContext> = LazyLock::new(KatexContext::default);
 
 /// KaTeX version that the bundled CSS was generated from.
 ///
-/// This matches the upstream KaTeX release tracked by `katex-rs 0.3.0`.
+/// This matches the upstream KaTeX release tracked by `katex-rs 0.4.1`.
 pub const KATEX_VERSION: &str = "0.18.5";
 
-/// KaTeX 0.18.5 minified CSS (matching `katex-rs 0.3.0`).
+/// KaTeX 0.18.5 minified CSS (matching `katex-rs 0.4.1`).
 ///
 /// Consumers who render `"both"` or `"html"` output must load this stylesheet
 /// (plus the KaTeX web fonts) for correct positioning of the nested spans.

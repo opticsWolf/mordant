@@ -1,7 +1,7 @@
 # Mordant Architecture
 
-> **Version:** 0.11.0 (Python and Rust crates in lockstep)  
-> **Rust crate:** mordant v0.11.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka (CommonMark 0.31.2 + GFM)  
+> **Version:** 0.12.0 (Python and Rust crates in lockstep)  
+> **Rust crate:** mordant v0.12.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka (CommonMark 0.31.2 + GFM)  
 > **Bindings:** PyO3 0.29 (Python 3.11+)  
 > **Tests:** 1288 Python tests plus the full Rust unit/integration/spec suite (all engines)
 
@@ -27,6 +27,7 @@ Mordant is a fast CommonMark + GFM Markdown parser and renderer — available as
 - **Theme system:** `add_custom_theme()` for VSCode JSON and Sublime `.tmTheme` files; `list_themes()` and `list_syntaxes()` for introspection
 - **Rule introspection:** `lint_rules()` returns `RuleMetadata` for all 25 lint rules
 - **Document methods:** `doc.lint()` and `doc.fix()` for linting/fixing already-parsed documents
+- **CJK line-break control:** Rust `html::Options::line_break_strategy` with `SimpleEastAsian`, `CssText3`, and `Custom` strategies
 
 ---
 
@@ -192,6 +193,8 @@ W: TextWrite (String by default)
 
 6. **Context key-value store** — `Context` holds type-safe KV pairs (`ContextKey<T>`) for passing data between parser phases, hooks, and renderers (e.g., tight-list detection, custom ID generation, diagram presence tracking).
 
+7. **Boundary-character trait** — `InlineChars` exposes the first and last visible characters of inline nodes and extension data, so line-break strategies and other consumers can inspect rendered boundaries without duplicating node-kind logic.
+
 ### 3.4. AST Node Kinds (28 total: 24 built-in + 4 extension)
 
 | Kind | Type | Key Fields |
@@ -261,6 +264,11 @@ W: TextWrite (String by default)
 | `escaped_space` | false | Don't render backslash-escaped space |
 | `engines` | `Engines::default()` | Runtime engine switches (all compiled-in engines except highlighting) |
 | `attribute_filters` | `Option<Rc<AttributeFilters>>` | Filters for rendering node attributes (per-kind `AsciiWordSet`) |
+| `line_break_strategy` | None | Soft-line-break policy: `SimpleEastAsian`, `CssText3`, or `Custom(SoftLineBreakFn)`; `hard_wraps` takes precedence |
+
+**Soft line-break strategies.** When `line_break_strategy` is set, the HTML renderer calls its `soft_line_break(last, first)` decision for each soft break, where `last`/`first` come from neighboring inline nodes' `InlineChars` boundaries. `SimpleEastAsian` suppresses a break between two East Asian wide characters, `CssText3` follows CSS Text Module Level 3 with CJK enhancements, and `Custom` delegates to a user function. Rendering falls back to normal newline output when unset.
+
+**New in 0.12:** parser caching, simple-link fast path, unified linkify scanning, and deep-nesting optimizations; chunker source-offset sorting and range guards; and dependency updates listed in §11.1.
 
 **Diagram theming.** `DiagramHtmlRendererOptions(theme="<name>")` derives Mermaid colors from a code-highlighting (syntect) theme. The name resolves as a union: built-in mermaid presets (`modern`/`mermaid_default`/`dark`/`forest`/`neutral`) are used natively; any syntect theme is derived into a custom `base` theme (`derive_mermaid_theme` in `mermaid_theme.rs`). A `theme=` kwarg on `markdown_to_html` fans out to both code highlighting and diagrams, with explicit per-param args taking precedence. An explicit `engines=` set is authoritative for enablement: legacy `theme=` enables highlighting only when no explicit engine set was supplied.
 
@@ -522,7 +530,7 @@ These are `Send` and have no Python references, so they are safe to use inside `
 
 Nested options are stored as shared Python objects, so in-place mutation
 (`opts.highlighter.theme = ...`) is reflected in later calls. Legacy top-level
-kwargs remain accepted as deprecated overrides until 0.12.
+kwargs remain accepted as deprecated overrides; removal is planned for a future release.
 
 ### 5.3. GfmOptions
 
@@ -1042,7 +1050,11 @@ links/images by merging adjacent text nodes; `href`/`src` are ignored and
 extension keeps its 0.10 behavior). The crate-internal `parser_extensions()`
 in `src/lib.rs` is the single engine-gated factory also used by the chunker;
 it is not a public API. Div and definition-list attributes reuse the
-paragraph attribute filter until dedicated filters are added in 0.12.
+paragraph attribute filter until dedicated filters are added in a future release.
+
+New in 0.12: `ast::InlineChars` is part of the `ExtensionData` supertraits, so
+custom inline extension nodes provide boundary characters for line-break
+strategies (built-in block extensions use the default child-scanning methods).
 
 
 ### 7.1. Custom Block Parser
@@ -1656,7 +1668,7 @@ JSONC (with comments) is supported via `jsonc-parser`. Failed loads print warnin
 
 ## 7.12. Math Extension (KaTeX)
 
-The math extension provides LaTeX math rendering via the pure-Rust `katex-rs` 0.3.0 crate (KaTeX 0.18.5; accepted range `>=0.3.0, <0.4.0`). It supports fenced code blocks (` ```math `, ` ```latex `) and inline math (`$...$`, `$$...$$`). `KATEX_VERSION` reports the bundled CSS version.
+The math extension provides LaTeX math rendering via the pure-Rust `katex-rs` 0.4.1 crate (KaTeX 0.18.5; accepted range `>=0.4.1, <0.5.0`). It supports fenced code blocks (` ```math `, ` ```latex `) and inline math (`$...$`, `$$...$$`). `KATEX_VERSION` reports the bundled CSS version.
 
 ### 7.12.1. Efficiency Model
 
@@ -1916,26 +1928,27 @@ Supported minimal configurations are `default-features = false, features = ["std
 The `no-std` feature is a compatibility alias; `definition-list`, `fenced-div`
 and `link-attributes` require `std`, so a `no-std` + extension hybrid compiles
 but is not a supported embedded configuration. This will be inverted to a
-`std` feature in 0.12.
+`std` feature in a future release.
 
 | Dependency | Version | Purpose | Feature |
 |------------|---------|---------|---------|
 | `yaml-peg` | 1.0.9 | YAML frontmatter parsing | `meta` |
-| `emojis` | 0.8.0 | Emoji shortcode database (1,500+ emojis) | *(always compiled)* |
-| `katex-rs` | 0.3.0 (KaTeX 0.18.5) | LaTeX math rendering | `math` |
+| `emojis` | 0.9.1 | Emoji shortcode database (1,500+ emojis) | *(always compiled)* |
+| `katex-rs` | 0.4.1 (KaTeX 0.18.5) | LaTeX math rendering | `math` |
 | `mermaid-rs-renderer` | 0.3 | Server-side Mermaid SVG rendering | `diagram` |
 | `syntect` | 5.3.0 | Syntax highlighting / theme model | `highlighter`, `diagram` |
 | `syntect-assets` | 0.23.6 | bat's updated syntaxes/themes | `highlighter` |
-| `jsonc-parser` | 0.32 | VSCode JSON theme parsing (JSONC) | `highlighter` |
+| `jsonc-parser` | 0.34.2 | VSCode JSON theme parsing (JSONC) | `highlighter` |
 | `serde` | 1.0 | Serialization (VSCode theme structs) | `highlighter` |
 | `memmap2` | 0.9 | Zero-copy file mmap | `chunker` |
-| `phf`/`memchr`/`bitflags`/`hashbrown` | — | Parser core | default/no-std |
+| `hashbrown` | 0.17.2 | Parser core | default/no-std |
+| `phf`/`memchr`/`bitflags` | — (phf 0.14.0) | Parser core | default/no-std |
 
 **Python bindings (`mordant-py`)**
 
 | Dependency | Version | Purpose |
 |------------|---------|---------|
-| `mordant` | 0.11.0 (path dep, all features) | Core crate |
+| `mordant` | 0.12.0 (path dep, all features) | Core crate |
 | `pyo3` | 0.29 | Python bindings |
 | `rayon` | 1.10 | Parallel batch lint/fix |
 

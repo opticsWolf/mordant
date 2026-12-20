@@ -1,7 +1,7 @@
 # Mordant Quick Reference
 
-> **Version:** 0.11.0 (Python and Rust crates in lockstep)  
-> **Rust crate:** mordant v0.11.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka  
+> **Version:** 0.12.0 (Python and Rust crates in lockstep)  
+> **Rust crate:** mordant v0.12.0, powered by the [rushdown](https://github.com/yuin/rushdown) Rust library by Yusuke Inuzuka  
 > **Import:** `import mordant`
 
 ---
@@ -983,7 +983,7 @@ html = mordant.markdown_to_html(
 
 ### `KATEX_CSS` constant
 
-Embedded KaTeX 0.18.5 minified CSS (~24KB, matching `katex-rs 0.3.0`). `mordant.KATEX_VERSION` reports the version. Inject into your page's `<head>` for correct rendering of `"both"` / `"html"` output.
+Embedded KaTeX 0.18.5 minified CSS (~24KB, matching `katex-rs 0.4.1`). `mordant.KATEX_VERSION` reports the version. Inject into your page's `<head>` for correct rendering of `"both"` / `"html"` output.
 
 ```python
 import mordant
@@ -1103,11 +1103,16 @@ opts = mordant.RenderOptions(
 
 Legacy kwargs (`emoji_render_opts=`, `diagram_render_opts=`,
 `footnote_render_opts=`, `math_renderer_opts=`, `highlighting_theme=`,
-`highlighting_mode=`, `theme=`) still work; they are deprecated and will be
-removed in 0.12. An explicit `engines=` (here or on `ParseOptions`) is
+`highlighting_mode=`, `theme=`) still work; they are deprecated and are
+planned for removal in a future release. An explicit `engines=` (here or on `ParseOptions`) is
 authoritative: legacy theme kwargs only set values and never re-enable a
 disabled engine. In-place changes to `opts.engines` or `opts.highlighter` are
 reflected in subsequent calls.
+
+> **Rust-only soft line breaks:** `html::Options::line_break_strategy` accepts
+> `LineBreakStrategy::SimpleEastAsian`, `CssText3`, or `Custom(fn)`. Boundary
+> characters come from each inline node's `ast::InlineChars` implementation;
+> `hard_wraps` takes precedence.
 
 ### HighlighterOptions
 
@@ -1140,7 +1145,7 @@ All three can be disabled with `engines=mordant.Engines.without([...])`.
 
 - A definition term must be the first line of its paragraph. Definitions are
   single-paragraph and inline only (multi-paragraph and block-level `<dd>`
-  content are planned for 0.12). A colon starts a definition only when it is
+  content are planned for a future release). A colon starts a definition only when it is
   followed by whitespace, so `:smile:` remains an emoji shortcode.
 - A fenced div closes on a line of at least as many colons as the opener
   (optional trailing attributes are ignored). Body lines with 0–3 leading
@@ -1151,7 +1156,7 @@ All three can be disabled with `engines=mordant.Engines.without([...])`.
   fenced-div, and definition-list extensions require
   `RenderOptions(allows_unsafe=True)`. The older
   `ParseOptions(attributes=True)` extension keeps its 0.10 behavior;
-  unifying both attribute paths is 0.12 work. URL checks decode character
+  unifying both attribute paths remains future work. URL checks decode character
   references and ignore ASCII whitespace/control bytes before matching.
 - Attribute lists survive inline delimiters inside quoted values; attribute
   names use `-` (not `_`) for `data-*` names.

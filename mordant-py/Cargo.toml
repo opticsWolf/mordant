@@ -3,7 +3,7 @@
 # core `mordant` crate when versions are in lockstep. The produced extension
 # module is still named `mordant` (see [lib] below).
 name = "mordant-py"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 rust-version = "1.87"
 description = "Mordant - A fast CommonMark + GFM Markdown parser for Python, powered by the mordant Rust crate"
@@ -21,11 +21,11 @@ rayon = "1.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 yaml-peg = "1.0.9"
-emojis = "0.8.0"
+emojis = "0.9.1"
 syntect = { version = "5.3.0", default-features = false, features = ["default-fancy"] }
 syntect-assets = "0.23.6"
-jsonc-parser = { version = "0.32", features = ["serde"] }
-katex = { package = "katex-rs", version = "0.3.0" }
+jsonc-parser = { version = "0.34.2", features = ["serde"] }
+katex = { package = "katex-rs", version = "0.4.1" }
 mermaid-rs-renderer = { version = "0.3", default-features = false }
 
 [profile.release]
