@@ -6,6 +6,8 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use memchr::memchr;
+
 use crate::{
     as_kind_data,
     error::Error,
@@ -1064,6 +1066,14 @@ pub struct Writer {
 
 const REPLACEMENT_CHAR: char = '\u{FFFD}';
 
+/// Bytes that need HTML escaping. Keep this in sync with
+/// [`try_escape_html_byte`].
+const HTML_ESCAPED_BYTES: [u8; 5] = [0x00, b'"', b'&', b'<', b'>'];
+
+/// Below this length, scanning byte by byte is cheaper than setting up the
+/// jump-table search.
+const TEXT_WRITER_JUMP_THRESHOLD: usize = 32;
+
 impl Writer {
     /// Creates a new [`Writer`] with default options.
     pub fn new() -> Self {
@@ -1137,22 +1147,49 @@ impl Writer {
     /// - replacing HTML entities(`<`, `>`, `&`, `"`, `'`, and so on)
     pub fn raw_write<W: TextWrite + ?Sized>(&self, w: &mut W, s: &str) -> Result<()> {
         let bytes = s.as_bytes();
-        let mut n = 0;
+        if bytes.len() < TEXT_WRITER_JUMP_THRESHOLD {
+            return raw_write_short(w, bytes);
+        }
 
-        for (i, &b) in bytes.iter().enumerate() {
-            if let Some(rep) = try_escape_html_byte(b) {
-                if i != n {
-                    write_bytes(w, &bytes[n..i])?;
+        // Find the first occurrence of each escapable byte, then jump between
+        // them instead of examining every byte. Positions are refreshed only
+        // for the bytes we have just consumed, so this stays linear even for
+        // a long run of escapes.
+        let mut positions = [None; 5];
+        for (i, &c) in HTML_ESCAPED_BYTES.iter().enumerate() {
+            positions[i] = memchr(c, bytes);
+        }
+        if positions.iter().all(|p| p.is_none()) {
+            return write_bytes(w, bytes);
+        }
+
+        let mut n = 0;
+        loop {
+            let mut next: Option<usize> = None;
+            for p in positions.into_iter().flatten() {
+                if next.is_none_or(|m| p < m) {
+                    next = Some(p);
                 }
+            }
+            let Some(i) = next else {
+                break;
+            };
+            if i > n {
+                write_bytes(w, &bytes[n..i])?;
+            }
+            if let Some(rep) = try_escape_html_byte(bytes[i]) {
                 w.write_str(rep)?;
-                n = i + 1;
+            }
+            n = i + 1;
+            for (k, pos) in positions.iter_mut().enumerate() {
+                if pos.is_some_and(|p| p < n) {
+                    *pos = memchr(HTML_ESCAPED_BYTES[k], &bytes[n..]).map(|p| n + p);
+                }
             }
         }
-
-        if n != bytes.len() {
+        if n < bytes.len() {
             write_bytes(w, &bytes[n..])?;
         }
-
         Ok(())
     }
 
@@ -1329,6 +1366,24 @@ impl<'a> SafeStr for SafeBytes<'a> {
         // already-escaped, valid UTF-8 byte slices.
         unsafe { core::str::from_utf8_unchecked(self.0) }
     }
+}
+
+#[inline]
+fn raw_write_short<W: TextWrite + ?Sized>(w: &mut W, bytes: &[u8]) -> Result<()> {
+    let mut n = 0;
+    for (i, &b) in bytes.iter().enumerate() {
+        if let Some(rep) = try_escape_html_byte(b) {
+            if i != n {
+                write_bytes(w, &bytes[n..i])?;
+            }
+            w.write_str(rep)?;
+            n = i + 1;
+        }
+    }
+    if n != bytes.len() {
+        write_bytes(w, &bytes[n..])?;
+    }
+    Ok(())
 }
 
 #[inline]
@@ -1585,7 +1640,35 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::is_dangerous_url;
+    use super::{is_dangerous_url, Writer};
+
+    fn raw_write(input: &str) -> String {
+        let mut out = String::new();
+        Writer::new().raw_write(&mut out, input).unwrap();
+        out
+    }
+
+    #[test]
+    fn raw_write_escapes_short_and_long_text() {
+        assert_eq!(raw_write("plain"), "plain");
+        assert_eq!(
+            raw_write("a\"b&c<d>e\0f"),
+            "a&quot;b&amp;c&lt;d&gt;e\u{FFFD}f"
+        );
+        assert_eq!(
+            raw_write("0123456789abcdefghijklmnopqrstuvwxyz<&>\"\0é"),
+            "0123456789abcdefghijklmnopqrstuvwxyz&lt;&amp;&gt;&quot;\u{FFFD}é"
+        );
+        assert_eq!(
+            raw_write("0123456789abcdefghijklmnopqrstuvwxyzé"),
+            "0123456789abcdefghijklmnopqrstuvwxyzé"
+        );
+        let input = format!("<{}>\0", "a".repeat(40));
+        assert_eq!(
+            raw_write(&input),
+            format!("&lt;{}&gt;\u{FFFD}", "a".repeat(40))
+        );
+    }
 
     #[test]
     fn url_check_normalizes_whitespace_and_entities() {
