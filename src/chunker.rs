@@ -135,15 +135,30 @@ fn extract_nodes(source: &str, engines: Engines) -> Vec<NodeInfo> {
         child = arena[cref].next_sibling();
     }
 
+    // Parser transformations can reorder siblings relative to their source
+    // positions, so sort by start offset before deriving ranges. Discard any
+    // defensive/synthetic position that does not point into the source.
+    starts.retain(|&(_, start)| start <= source.len() && source.is_char_boundary(start));
+    starts.sort_by_key(|&(_, start)| start);
+
     // Pass 2: derive each node's end from the following node's start.
     let n = starts.len();
     let mut nodes = Vec::with_capacity(n);
     for i in 0..n {
         let (block_type, start) = starts[i];
         let end = if i + 1 < n { starts[i + 1].1 } else { source.len() };
+        let end = end.max(start).min(source.len());
+        debug_assert!(start <= end && end <= source.len());
         nodes.push(NodeInfo { block_type, start, end });
     }
     nodes
+}
+
+/// Return the raw source slice for `node`, guarding against malformed ranges.
+fn node_text<'a>(text: &'a str, node: &NodeInfo) -> &'a str {
+    let start = node.start.min(text.len());
+    let end = node.end.clamp(start, text.len());
+    text.get(start..end).unwrap_or("")
 }
 
 // -----------------------------------------------------------------------------
@@ -315,7 +330,7 @@ impl MarkdownChunker {
             self.index += 1;
 
             // Raw source of this block, minus trailing inter-block blank lines.
-            let raw = text[node.start..node.end].trim_end();
+            let raw = node_text(text, &node).trim_end();
 
             match node.block_type {
                 BlockType::Heading => {
@@ -365,7 +380,7 @@ impl MarkdownChunker {
             match node.block_type {
                 BlockType::Heading => {
                     // Update heading context; headings are not yielded.
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     let end = node.start + raw.len();
                     self.current_header = Some((node.start, end));
                 }
@@ -375,7 +390,7 @@ impl MarkdownChunker {
                 | BlockType::Table
                 | BlockType::Blockquote
                 | BlockType::Diagram => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     chunks.push(Chunk {
                         text: raw.to_string(),
                         block_type: node.block_type,
@@ -402,7 +417,7 @@ impl MarkdownChunker {
         for node in &self.nodes {
             match node.block_type {
                 BlockType::Heading => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     let end = node.start + raw.len();
                     self.current_header = Some((node.start, end));
                 }
@@ -412,7 +427,7 @@ impl MarkdownChunker {
                 | BlockType::Table
                 | BlockType::Blockquote
                 | BlockType::Diagram => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
 
                     // Build prefixed text if there's a heading context.
                     let text_with_context: String = match self.current_header {
@@ -448,7 +463,7 @@ impl MarkdownChunker {
         for node in &self.nodes {
             match node.block_type {
                 BlockType::Heading => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     let end = node.start + raw.len();
                     self.current_header = Some((node.start, end));
                     chunks.push(Chunk {
@@ -464,7 +479,7 @@ impl MarkdownChunker {
                 | BlockType::Table
                 | BlockType::Blockquote
                 | BlockType::Diagram => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     chunks.push(Chunk {
                         text: raw.to_string(),
                         block_type: node.block_type,
@@ -488,7 +503,7 @@ impl MarkdownChunker {
         for node in &self.nodes {
             match node.block_type {
                 BlockType::Heading => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     let end = node.start + raw.len();
                     self.current_header = Some((node.start, end));
                 }
@@ -498,7 +513,7 @@ impl MarkdownChunker {
                 | BlockType::Table
                 | BlockType::Blockquote
                 | BlockType::Diagram => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     chunks.push(raw.to_string());
                 }
                 BlockType::Other => {
@@ -526,7 +541,7 @@ impl MarkdownChunker {
         for node in &self.nodes {
             match node.block_type {
                 BlockType::Heading => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
                     let end = node.start + raw.len();
                     self.current_header = Some((node.start, end));
                 }
@@ -536,7 +551,7 @@ impl MarkdownChunker {
                 | BlockType::Table
                 | BlockType::Blockquote
                 | BlockType::Diagram => {
-                    let raw = text[node.start..node.end].trim_end();
+                    let raw = node_text(text, node).trim_end();
 
                     // Build overlapped text.
                     let embed_text: String = if !prev_tail.is_empty() {
@@ -683,5 +698,48 @@ mod tests {
         let chunks = c.get_chunks();
         let ch = &chunks[0];
         assert_eq!(&src[ch.start_offset..ch.end_offset], "Hello world.");
+    }
+
+    #[test]
+    fn inverted_node_range_does_not_panic() {
+        // Regression test: a partial table transformation while opening a
+        // setext heading can leave top-level nodes out of source order.
+        let src = "/\n:\n-:\n- ";
+        fn assert_valid(src: &str, chunks: &[Chunk]) {
+            for ch in chunks {
+                assert!(
+                    ch.start_offset <= ch.end_offset,
+                    "inverted range {}..{} for {:?}",
+                    ch.start_offset,
+                    ch.end_offset,
+                    ch.text
+                );
+                assert!(ch.end_offset <= src.len());
+                assert!(src.is_char_boundary(ch.start_offset));
+                assert!(src.is_char_boundary(ch.end_offset));
+            }
+        }
+
+        let mut c = MarkdownChunker::new(src.to_string());
+        assert_eq!(c.node_count(), 2);
+        assert_valid(src, &c.get_chunks());
+        assert_valid(src, &c.get_chunks_with_context());
+        assert_valid(src, &c.get_all_chunks());
+
+        let mut c = MarkdownChunker::new(src.to_string());
+        let bare = c.get_bare_chunks();
+        assert_eq!(bare, vec![":\n-:\n-".to_string()]);
+
+        let mut c = MarkdownChunker::new(src.to_string());
+        let mut iterated = Vec::new();
+        while let Some(chunk) = c.next_chunk() {
+            iterated.push(chunk);
+        }
+        assert_eq!(iterated, bare);
+
+        let mut c = MarkdownChunker::new(src.to_string());
+        let payloads = c.compute_overlap_payloads(1);
+        assert_eq!(payloads.len(), 1);
+        assert_eq!(payloads[0].1, ":\n-:\n-");
     }
 }
