@@ -3,7 +3,7 @@
 #[cfg(not(feature = "std"))]
 extern crate alloc;
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::{
@@ -423,8 +423,18 @@ impl<W: TextWrite> renderer::BuiltinNodesRenderer<W> for BuiltinNodesRenderer<W>
             self.writer.write_safe_str(w, tag)?;
             if node.is_ordered() && node.start() != 1 {
                 self.writer.write_safe_str(w, " start=\"")?;
-                let start = node.start().to_string();
-                self.writer.write_safe_str(w, SafeBytes(start.as_bytes()))?;
+                let mut buf = [0u8; 10];
+                let mut value = node.start();
+                let mut i = buf.len();
+                loop {
+                    i -= 1;
+                    buf[i] = b'0' + (value % 10) as u8;
+                    value /= 10;
+                    if value == 0 {
+                        break;
+                    }
+                }
+                self.writer.write_safe_str(w, SafeBytes(&buf[i..]))?;
                 self.writer.write_safe_str(w, "\"")?;
             }
             write_attributes!(arena, node_ref, source, w, self.format_options, list);
