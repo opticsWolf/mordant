@@ -1790,6 +1790,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use alloc::{format, string::String};
+
     use super::{is_dangerous_url, Writer};
 
     fn raw_write(input: &str) -> String {
