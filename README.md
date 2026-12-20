@@ -150,6 +150,7 @@ markdown_to_html_string_with_options(&mut output, ":smile:", parser_opts, html_o
 Register a programmatically built Syntect theme (`highlighter` feature):
 
 ```rust
+# #[cfg(feature = "highlighter")] {
 use mordant::highlighter::{highlight_code, register_syntect_theme, HighlightingMode};
 use syntect::highlighting::Theme;
 
@@ -162,6 +163,7 @@ let html = highlight_code(
     "host-generated",
     &HighlightingMode::Attribute,
 );
+# }
 ```
 
 `register_syntect_theme` updates the process-global theme registry, so the theme
@@ -173,15 +175,17 @@ reflect it too. Constructing a `syntect::highlighting::Theme` directly requires 
 Render a standalone Mermaid SVG without an HTML wrapper (`diagram` feature):
 
 ```rust
+# #[cfg(all(feature = "diagram", feature = "highlighter"))] {
 use mordant::diagram::render_mermaid_svg;
 use mordant::highlighter::resolve_theme;
 
 let source = "flowchart TD\n    A[Start] --> B[Done]";
 let plain = render_mermaid_svg(source, None).unwrap(); // renderer default theme
 
-let theme = resolve_theme("Dracula").unwrap();
+let theme = resolve_theme("InspiredGitHub").unwrap();
 let themed = render_mermaid_svg(source, Some(&theme)).unwrap(); // derived Mermaid colors
 assert!(themed.starts_with("<svg"));
+# }
 ```
 
 `Some(theme)` derives Mermaid colors via `derive_mermaid_theme`; `None` uses the

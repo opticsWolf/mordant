@@ -564,8 +564,8 @@ use mordant::highlighter::resolve_theme;
 let source = "flowchart TD\n    A[Start] --> B[Done]";
 
 let svg = render_mermaid_svg(source, None).unwrap();
-let dracula = resolve_theme("Dracula").unwrap();
-let themed = render_mermaid_svg(source, Some(&dracula)).unwrap();
+let inspired = resolve_theme("InspiredGitHub").unwrap();
+let themed = render_mermaid_svg(source, Some(&inspired)).unwrap();
 assert!(svg.starts_with("<svg") && themed.contains("<svg"));
 
 // Invalid source or a renderer panic returns Err (never unwinds)
