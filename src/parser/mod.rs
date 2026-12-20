@@ -1039,7 +1039,11 @@ impl Parser {
     /// Parses the input from the given reader and returns the resulting AST arena and root
     /// document node.
     pub fn parse(&self, reader: &mut text::BasicReader) -> (Arena, NodeRef) {
-        let mut arena = Arena::with_options(self.options.arena);
+        let arena_options = ArenaOptions {
+            source_len_hint: reader.source().len(),
+            ..self.options.arena
+        };
+        let mut arena = Arena::with_options(arena_options);
         let context = &mut Context::new();
         let reg = self.context_key_registry.borrow();
         context.initialize(&reg);
