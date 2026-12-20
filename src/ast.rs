@@ -1751,6 +1751,10 @@ pub struct CodeBlock {
     value: text::Lines,
 }
 
+fn is_code_block_info_space(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
 impl CodeBlock {
     /// Creates a new [`CodeBlock`] node.
     pub fn new(code_block_kind: CodeBlockKind, info: Option<text::Value>) -> Self {
@@ -1805,16 +1809,18 @@ impl CodeBlock {
 
     /// Returns the language of the fenced code block, if specified.
     pub fn language_str<'a>(&'a self, source: &'a str) -> Option<&'a str> {
-        match &self.info {
-            Some(info) => {
-                let info_str = info.str(source);
-                info_str
-                    .find(' ')
-                    .map(|i| &info_str[..i])
-                    .or(Some(info_str))
-            }
-            None => None,
-        }
+        let info = self.info.as_ref()?;
+        let info_str = info.str(source);
+        let b = info_str.as_bytes();
+        let start = b
+            .iter()
+            .position(|c| !is_code_block_info_space(*c))
+            .unwrap_or(b.len());
+        let end = b[start..]
+            .iter()
+            .position(|c| is_code_block_info_space(*c))
+            .map_or(b.len(), |i| start + i);
+        Some(&info_str[start..end])
     }
 }
 
